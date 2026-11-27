@@ -76,6 +76,70 @@ resource "aws_s3_bucket_policy" "assets" {
   depends_on = [aws_s3_bucket_public_access_block.assets]
 }
 
+# Encryption at rest with a customer managed key (Trivy AWS-0132): key usage is
+# auditable in CloudTrail, access is controlled by IAM + key policy, and the
+# key is rotated yearly. Bucket keys cut KMS request volume (and cost) ~99%.
+resource "aws_kms_key" "assets" {
+  description             = "${var.env} assets bucket (SSE-KMS)"
+  enable_key_rotation     = true
+  deletion_window_in_days = 30
+}
+
+resource "aws_kms_alias" "assets" {
+  name          = "alias/${var.env}-assets"
+  target_key_id = aws_kms_key.assets.key_id
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "assets" {
+  bucket = aws_s3_bucket.assets.id
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm     = "aws:kms"
+      kms_master_key_id = aws_kms_key.assets.arn
+    }
+    bucket_key_enabled = true
+  }
+}
+
+# Versioning (Trivy AWS-0090): an overwritten or deleted asset can be restored.
+resource "aws_s3_bucket_versioning" "assets" {
+  bucket = aws_s3_bucket.assets.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+# Keep versioning affordable: old versions expire, abandoned uploads are purged.
+resource "aws_s3_bucket_lifecycle_configuration" "assets" {
+  bucket = aws_s3_bucket.assets.id
+
+  rule {
+    id     = "expire-noncurrent-versions"
+    status = "Enabled"
+
+    filter {}
+
+    noncurrent_version_expiration {
+      noncurrent_days = var.noncurrent_version_retention_days
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+
+  depends_on = [aws_s3_bucket_versioning.assets]
+}
+
+# Server access logging (Trivy AWS-0089) into the environment's log bucket.
+resource "aws_s3_bucket_logging" "assets" {
+  bucket        = aws_s3_bucket.assets.id
+  target_bucket = var.access_log_bucket_name
+  target_prefix = "s3-access/${var.bucket_name}/"
+}
+
 # IRSA trust policy: only ONE Kubernetes service account in ONE cluster may assume
 # the role. Both conditions matter:
 #   :sub - without it ANY service account in the cluster could take the role;
@@ -135,6 +199,14 @@ data "aws_iam_policy_document" "assets_read" {
     actions   = ["s3:GetObject"]
     resources = ["${aws_s3_bucket.assets.arn}/*"]
   }
+
+  # Objects are SSE-KMS encrypted: GetObject needs Decrypt on this key only.
+  statement {
+    sid       = "DecryptAssetObjects"
+    effect    = "Allow"
+    actions   = ["kms:Decrypt"]
+    resources = [aws_kms_key.assets.arn]
+  }
 }
 
 resource "aws_iam_role_policy" "assets_read" {
@@ -145,6 +217,17 @@ resource "aws_iam_role_policy" "assets_read" {
 
 variable "bucket_name" { type = string }
 variable "env" { type = string }
+
+variable "access_log_bucket_name" {
+  description = "Existing bucket that receives S3 server access logs for the assets bucket."
+  type        = string
+}
+
+variable "noncurrent_version_retention_days" {
+  description = "Days to keep non-current object versions before they expire."
+  type        = number
+  default     = 30
+}
 
 variable "oidc_provider_arn" {
   description = "ARN of the EKS cluster's IAM OIDC provider (IRSA)."
