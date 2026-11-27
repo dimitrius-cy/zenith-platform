@@ -10,7 +10,7 @@ resource "aws_iam_role" "assets_reader" {
 }
 
 resource "aws_iam_role_policy" "assets_read" {
-  role   = aws_iam_role.reader.id
+  role   = aws_iam_role.assets_reader.id
   policy = jsonencode({
     Version   = "2012-10-17",
     Statement = [{ Effect = "Allow", Action = "s3:*", Resource = "*" }]
