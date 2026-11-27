@@ -45,12 +45,30 @@ resource "aws_iam_role" "assets_reader" {
   assume_role_policy = data.aws_iam_policy_document.irsa.json
 }
 
+# Least privilege: a *reader* gets read access to *this* bucket only.
+# The original policy (Action "s3:*", Resource "*") let the workload write,
+# delete, re-ACL and change policies on every bucket in the account - including
+# the Terraform state bucket - while plan/apply stayed green.
+data "aws_iam_policy_document" "assets_read" {
+  statement {
+    sid       = "ListAssetsBucket"
+    effect    = "Allow"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.assets.arn]
+  }
+
+  statement {
+    sid       = "ReadAssetObjects"
+    effect    = "Allow"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.assets.arn}/*"]
+  }
+}
+
 resource "aws_iam_role_policy" "assets_read" {
-  role = aws_iam_role.assets_reader.id
-  policy = jsonencode({
-    Version   = "2012-10-17",
-    Statement = [{ Effect = "Allow", Action = "s3:*", Resource = "*" }]
-  })
+  name   = "assets-read"
+  role   = aws_iam_role.assets_reader.id # for aws_iam_role, id == role name (what this argument expects)
+  policy = data.aws_iam_policy_document.assets_read.json
 }
 
 variable "bucket_name" { type = string }
