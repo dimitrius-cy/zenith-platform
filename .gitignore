@@ -1,0 +1,31 @@
+# --- Terraform -------------------------------------------------------------
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# --- Secrets: never committed (see SECURITY.md) -----------------------------
+.env
+.env.*
+*.pem
+*.key
+*secret*.tfvars
+
+# --- Go / build outputs ------------------------------------------------------
+app/bin/
+coverage.out
+*.sarif
+
+# --- OS / editors ------------------------------------------------------------
+.DS_Store
+.idea/
+.vscode/
