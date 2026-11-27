@@ -3,10 +3,11 @@
 # received with the assessment - bug report: docs/part1-terraform-module-bugs.md
 
 # The bucket is PRIVATE. The original `acl = "public-read"` exposed every object
-# to the internet (Trivy AWS-0092) and is also a deprecated argument: buckets
-# created since April 2023 default to ObjectOwnership=BucketOwnerEnforced, so
-# the ACL call fails at *apply* time (AccessControlListNotSupported) even
-# though plan is green. Access is granted only through IAM (IRSA role in iam.tf).
+# to the internet (Trivy AWS-0092) and is also a deprecated argument: the
+# provider sends it in CreateBucket, and buckets created since April 2023
+# default to ObjectOwnership=BucketOwnerEnforced, so S3 rejects the call at
+# *apply* time (InvalidBucketAclWithObjectOwnership) even though plan is green.
+# Access is granted only through IAM (IRSA role in iam.tf).
 resource "aws_s3_bucket" "assets" {
   bucket = var.bucket_name
 
