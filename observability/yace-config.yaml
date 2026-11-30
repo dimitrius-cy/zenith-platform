@@ -1,0 +1,29 @@
+# STUB (not deployed): YACE (yet-another-cloudwatch-exporter) config, running
+# with its own IRSA role (cloudwatch:GetMetricData, tag:GetResources). It brings
+# two CloudWatch sources into VictoriaMetrics:
+#   - ALB metrics: ELB-generated 5xx (no healthy target, timeouts) that the app's
+#     own metrics can never see, and TargetResponseTime p95 per load balancer;
+#   - AWS/Billing EstimatedCharges (us-east-1) for the daily cost alert.
+apiVersion: v1alpha1
+discovery:
+  jobs:
+    - type: AWS/ApplicationELB
+      regions: [eu-north-1]
+      searchTags:
+        - key: elbv2.k8s.aws/cluster
+          value: ^zenith-(prod|staging)$
+      period: 60
+      length: 300
+      metrics:
+        - { name: RequestCount, statistics: [Sum] }
+        - { name: HTTPCode_ELB_5XX_Count, statistics: [Sum] }
+        - { name: HTTPCode_Target_5XX_Count, statistics: [Sum] }
+        - { name: TargetResponseTime, statistics: [p95, p99] }
+static:
+  - name: billing
+    namespace: AWS/Billing
+    regions: [us-east-1] # billing metrics exist only in us-east-1
+    dimensions:
+      - { name: Currency, value: USD }
+    metrics:
+      - { name: EstimatedCharges, statistics: [Maximum], period: 21600, length: 86400 }

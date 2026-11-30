@@ -1,0 +1,43 @@
+# STUB (not deployed): OpenTelemetry Collector for checkout, as a Deployment in
+# the "monitoring" namespace. Today metrics are scraped by vmagent
+# (VMServiceScrape); this collector is the next step, once the service emits
+# OTLP traces and metrics through the OTel SDK.
+receivers:
+  otlp:
+    protocols:
+      grpc: { endpoint: 0.0.0.0:4317 }
+      http: { endpoint: 0.0.0.0:4318 }
+
+processors:
+  memory_limiter: { check_interval: 1s, limit_percentage: 80, spike_limit_percentage: 20 }
+  k8sattributes: {} # adds namespace, pod, rollouts-pod-template-hash
+  resource:
+    attributes:
+      - { key: deployment.environment, from_attribute: k8s.namespace.name, action: insert }
+  batch: { timeout: 5s }
+  # Keep 100% of error traces and slow traces, 10% of the rest.
+  tail_sampling:
+    decision_wait: 10s
+    policies:
+      - { name: errors, type: status_code, status_code: { status_codes: [ERROR] } }
+      - { name: slow, type: latency, latency: { threshold_ms: 300 } }
+      - { name: sample, type: probabilistic, probabilistic: { sampling_percentage: 10 } }
+
+exporters:
+  # VictoriaMetrics accepts Prometheus remote write.
+  prometheusremotewrite:
+    endpoint: http://vmsingle-vm.monitoring.svc:8428/api/v1/write
+  # Traces: VictoriaTraces / Tempo / Jaeger (choice pending; not part of the stub).
+  otlphttp/traces:
+    endpoint: http://traces.monitoring.svc:4318
+
+service:
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, k8sattributes, resource, batch]
+      exporters: [prometheusremotewrite]
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, k8sattributes, resource, tail_sampling, batch]
+      exporters: [otlphttp/traces]
