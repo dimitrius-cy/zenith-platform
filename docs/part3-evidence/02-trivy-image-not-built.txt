@@ -1,0 +1,14 @@
+$ trivy image --exit-code 1 --severity HIGH,CRITICAL 953483531335.dkr.ecr.eu-north-1.amazonaws.com/zenith/checkout:sha-repro
+	INFO	[vuln] Vulnerability scanning is enabled
+	INFO	[secret] Secret scanning is enabled
+	INFO	[secret] If your scanning is slow, please try '--scanners vuln' to disable secret scanning
+	INFO	[secret] Please see https://trivy.dev/docs/v0.76/guide/scanner/secret#recommendation for faster secret detection
+	FATAL	Fatal error	run error: image scan error: scan error: unable to initialize a scan service: unable to initialize artifact: unable to initialize container image: unable to find the specified image "953483531335.dkr.ecr.eu-north-1.amazonaws.com/zenith/checkout:sha-repro" in ["docker" "containerd" "podman" "remote"]: 4 errors occurred:
+	* docker error: unable to inspect the image (953483531335.dkr.ecr.eu-north-1.amazonaws.com/zenith/checkout:sha-repro): Error response from daemon: No such image: 953483531335.dkr.ecr.eu-north-1.amazonaws.com/zenith/checkout:sha-repro
+	* containerd error: containerd socket not found: /run/containerd/containerd.sock
+	* podman error: unable to initialize Podman client: no podman socket found: stat podman/podman.sock: no such file or directory
+	* remote error: GET https://953483531335.dkr.ecr.eu-north-1.amazonaws.com/v2/zenith/checkout/manifests/sha-repro: unexpected status code 401 Unauthorized: Not Authorized
+
+
+
+(exit 1)

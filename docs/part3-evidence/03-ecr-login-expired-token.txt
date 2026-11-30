@@ -1,0 +1,6 @@
+# Temporary credentials from: aws sts get-session-token --duration-seconds 900
+# Session expired at: 2026-11-30T15:40:24+00:00
+# Now:                2026-11-30T15:41:25+00:00
+$ aws ecr get-login-password --region eu-north-1 | docker login --username AWS --password-stdin 953483531335.dkr.ecr.eu-north-1.amazonaws.com
+aws: [ERROR]: An error occurred (ExpiredTokenException) when calling the GetAuthorizationToken operation: The security token included in the request is expired
+(aws exit 254; docker login is never reached with a valid password)
