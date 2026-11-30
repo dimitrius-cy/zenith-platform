@@ -21,11 +21,11 @@ server:
     type: ClusterIP
 
 configs:
-  params:
-    # Reconcile Git changes every 60s instead of 180s (no webhook from GitHub yet).
+  cm:
+    # Poll Git every 60s instead of the default (no GitHub webhook yet), so a
+    # promotion commit is picked up within about a minute.
     timeout.reconciliation: 60s
 
-  cm:
     # Sync waves across child Applications only work if Argo CD knows when a
     # child Application is healthy. Argo CD stopped assessing Application health
     # by default in v1.8, so without this check wave N+1 starts as soon as wave N
