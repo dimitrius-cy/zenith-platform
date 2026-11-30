@@ -188,6 +188,7 @@ jobs:
       # SECURITY GATE. Exit code 1 on any fixable HIGH/CRITICAL vulnerability or
       # secret: the job stops and nothing is pushed. No continue-on-error.
       - name: Trivy scan (blocking)
+        id: scan
         if: steps.existing.outputs.digest == ''
         run: |
           trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed \
@@ -195,15 +196,16 @@ jobs:
             "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.sha_tag }}"
 
       # Same scan as SARIF for the GitHub Security tab. Informational; runs even
-      # when the gate failed, so the findings are visible there.
+      # when the gate failed, so the findings are visible there. Only when the
+      # gate itself ran: after an earlier failure there is no image to report on.
       - name: Trivy SARIF report
-        if: always() && steps.existing.outputs.digest == ''
+        if: always() && (steps.scan.outcome == 'success' || steps.scan.outcome == 'failure')
         run: |
           trivy image --exit-code 0 --severity HIGH,CRITICAL,MEDIUM --ignore-unfixed \
             --format sarif --output trivy.sarif \
             "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.sha_tag }}"
       - name: Upload SARIF
-        if: always() && steps.existing.outputs.digest == '' && hashFiles('trivy.sarif') != ''
+        if: always() && hashFiles('trivy.sarif') != ''
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: trivy.sarif

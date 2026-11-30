@@ -18,7 +18,7 @@ Every role, who can assume it and what it can do:
 
 | Role | Assumed by (trust) | Permissions | Defined in |
 |---|---|---|---|
-| `zenith-gha-ecr-publish` | GitHub OIDC, `sub = repo:dimitrius-cy/zenith-platform:ref:refs/heads/main` only | push/pull on **one** ECR repository (+ `ecr:GetAuthorizationToken`, which cannot be scoped) | `bootstrap/github-oidc.tf` |
+| `zenith-gha-ecr-publish` | GitHub OIDC, `sub = repo:dimitrius-cy@352975265/zenith-platform@1477985802:ref:refs/heads/main` only | push/pull on **one** ECR repository (+ `ecr:GetAuthorizationToken`, which cannot be scoped) | `bootstrap/github-oidc.tf` |
 | `zenith-<env>-gha-deploy` | GitHub OIDC, `sub = repo:…:environment:<staging\|production>` only | read that ECR repository and its scan findings. **No EKS access** | `modules/github-deploy-role` |
 | `<env>-assets-reader` (checkout runtime) | IRSA, `system:serviceaccount:checkout:checkout` only | `s3:ListBucket` + `s3:GetObject` on the assets bucket, `kms:Decrypt` on its key | `modules/assets/iam.tf` |
 | `zenith-<env>-aws-load-balancer-controller` | IRSA, `kube-system:aws-load-balancer-controller` | AWS's published controller policy | `modules/eks/irsa.tf` |
@@ -44,6 +44,16 @@ Principles applied throughout:
 * A job gets AWS credentials only if it has `permissions: id-token: write` and
   its token's `sub` matches a role's trust policy. Credentials last one hour
   and are scoped to that job (Part 3, root cause B).
+* **The `sub` names the repository by ID, not only by name.** This repository
+  issues *immutable* subjects: `repo:dimitrius-cy@352975265/zenith-platform@1477985802:…`
+  (owner ID and repository ID). If the repository were deleted and someone
+  re-created one with the same name, its tokens would carry a different ID and be
+  refused. The trust policies match the exact prefix
+  (`github_oidc_subject_prefix`, read from
+  `gh api repos/<repo>/actions/oidc/customization/sub`). The first CI run on
+  2026-11-30 failed with `Not authorized to perform sts:AssumeRoleWithWebIdentity`
+  because the roles still expected the name-only format. CloudTrail showed the
+  subject GitHub actually sent (`userIdentity.userName`), and the trust policies were fixed to match it.
 * **The approval gate is enforced twice.** GitHub only issues a token with
   `sub = …:environment:production` to a job whose environment protection rules
   passed (required reviewer). The prod deploy role trusts only that `sub`, so

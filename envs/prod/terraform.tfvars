@@ -1,9 +1,10 @@
-env                 = "prod"
-aws_region          = "eu-north-1"
-aws_account_id      = "953483531335"
-github_repository   = "dimitrius-cy/zenith-platform"
-github_environment  = "production"
-ecr_repository_name = "zenith/checkout"
+env                        = "prod"
+aws_region                 = "eu-north-1"
+aws_account_id             = "953483531335"
+github_repository          = "dimitrius-cy/zenith-platform"
+github_oidc_subject_prefix = "repo:dimitrius-cy@352975265/zenith-platform@1477985802"
+github_environment         = "production"
+ecr_repository_name        = "zenith/checkout"
 
 # --- Network --------------------------------------------------------------------
 # 3 AZs and one NAT gateway per AZ: losing an AZ must not take egress down for the others.

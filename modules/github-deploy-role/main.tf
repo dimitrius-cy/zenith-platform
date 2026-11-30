@@ -1,7 +1,7 @@
 # Deploy role for one GitHub environment (staging or production).
 #
 # Only jobs that declare `environment: <github_environment>` get a token whose
-# `sub` is repo:<repo>:environment:<env>. GitHub issues that token only after the
+# `sub` is <subject prefix>:environment:<env>. GitHub issues that token only after the
 # environment's protection rules pass (required reviewers = the manual approval
 # gate). The approval gate is therefore enforced by IAM as well as by the
 # workflow file: a job without the approval cannot assume this role.
@@ -31,7 +31,7 @@ data "aws_iam_policy_document" "trust" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repository}:environment:${var.github_environment}"]
+      values   = ["${var.github_oidc_subject_prefix}:environment:${var.github_environment}"]
     }
   }
 }

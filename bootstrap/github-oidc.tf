@@ -35,11 +35,12 @@ data "aws_iam_policy_document" "ci_publish_trust" {
     }
 
     # Exact match, no wildcards: pull requests, forks, other branches and other
-    # repositories get a different `sub` and are refused.
+    # repositories get a different `sub` and are refused. The prefix carries the
+    # owner and repository IDs (immutable subject), not just their names.
     condition {
       test     = "StringEquals"
       variable = "${local.github_oidc_host}:sub"
-      values   = [for ref in var.publish_branches : "repo:${var.github_repository}:ref:${ref}"]
+      values   = [for ref in var.publish_branches : "${var.github_oidc_subject_prefix}:ref:${ref}"]
     }
   }
 }

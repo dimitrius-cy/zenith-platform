@@ -19,6 +19,11 @@ variable "github_repository" {
   type        = string
 }
 
+variable "github_oidc_subject_prefix" {
+  description = "Start of the repository's GitHub OIDC `sub` claim (bootstrap/variables.tf explains the immutable format)."
+  type        = string
+}
+
 variable "github_environment" {
   description = "GitHub environment whose (approved) jobs may assume the deploy role."
   type        = string

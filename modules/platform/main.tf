@@ -83,11 +83,12 @@ module "assets" {
 module "deploy_role" {
   source = "../github-deploy-role"
 
-  name                     = "${local.name}-gha-deploy"
-  github_repository        = var.github_repository
-  github_environment       = var.github_environment
-  github_oidc_provider_arn = data.aws_iam_openid_connect_provider.github.arn
-  ecr_repository_arn       = data.aws_ecr_repository.checkout.arn
+  name                       = "${local.name}-gha-deploy"
+  github_repository          = var.github_repository
+  github_oidc_subject_prefix = var.github_oidc_subject_prefix
+  github_environment         = var.github_environment
+  github_oidc_provider_arn   = data.aws_iam_openid_connect_provider.github.arn
+  ecr_repository_arn         = data.aws_ecr_repository.checkout.arn
 }
 
 module "edge" {

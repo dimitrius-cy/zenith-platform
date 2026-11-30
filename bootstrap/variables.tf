@@ -23,6 +23,21 @@ variable "github_repository" {
   }
 }
 
+variable "github_oidc_subject_prefix" {
+  description = <<-EOT
+    Start of the `sub` claim in this repository's GitHub OIDC tokens. New repositories
+    use immutable subjects with numeric IDs (repo:owner@<owner_id>/name@<repo_id>), so a
+    deleted and re-created repository with the same name cannot assume the role.
+    Read it with: gh api repos/<owner>/<name>/actions/oidc/customization/sub --jq .sub_claim_prefix
+  EOT
+  type        = string
+
+  validation {
+    condition     = can(regex("^repo:[A-Za-z0-9-]+(@[0-9]+)?/[A-Za-z0-9._-]+(@[0-9]+)?$", var.github_oidc_subject_prefix))
+    error_message = "github_oidc_subject_prefix must look like repo:owner/name or repo:owner@<id>/name@<id>."
+  }
+}
+
 variable "state_bucket_name" {
   description = "S3 bucket holding Terraform state for bootstrap, staging and prod."
   type        = string
@@ -45,7 +60,7 @@ variable "ecr_keep_images" {
 }
 
 variable "publish_branches" {
-  description = "Git refs whose workflow runs may push images to ECR (GitHub OIDC sub = repo:<repo>:ref:<ref>)."
+  description = "Git refs whose workflow runs may push images to ECR (GitHub OIDC sub = <github_oidc_subject_prefix>:ref:<ref>)."
   type        = list(string)
   default     = ["refs/heads/main"]
 }

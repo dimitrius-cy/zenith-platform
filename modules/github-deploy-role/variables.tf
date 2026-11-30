@@ -8,6 +8,11 @@ variable "github_repository" {
   type        = string
 }
 
+variable "github_oidc_subject_prefix" {
+  description = "Start of the repository's GitHub OIDC `sub` claim, e.g. repo:owner@<owner_id>/name@<repo_id> (immutable subject)."
+  type        = string
+}
+
 variable "github_environment" {
   description = "GitHub environment whose jobs may assume the role (staging | production)."
   type        = string

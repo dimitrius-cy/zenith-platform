@@ -540,7 +540,7 @@ Terraform will perform the following actions:
                       + Condition = {
                           + StringEquals = {
                               + "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-                              + "token.actions.githubusercontent.com:sub" = "repo:dimitrius-cy/zenith-platform:environment:production"
+                              + "token.actions.githubusercontent.com:sub" = "repo:dimitrius-cy@352975265/zenith-platform@1477985802:environment:production"
                             }
                         }
                       + Effect    = "Allow"

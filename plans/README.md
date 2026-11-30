@@ -3,6 +3,7 @@
 | File | Stack | Result |
 |---|---|---|
 | [`bootstrap.txt`](bootstrap.txt) | `bootstrap/` | `Plan: 12 to add`. **Applied** on 2026-11-30 (state bucket, ECR, GitHub OIDC, CI publish role) |
+| [`bootstrap-oidc-subject.txt`](bootstrap-oidc-subject.txt) | `bootstrap/` | `Plan: 0 to add, 1 to change, 0 to destroy`. **Applied** on 2026-11-30: the CI publish role now trusts GitHub's immutable OIDC subject (`repo:owner@id/name@id`), see SECURITY.md §2 |
 | [`prod.txt`](prod.txt) | `envs/prod` | `Plan: 161 to add, 0 to change, 0 to destroy`. Not applied. Cloudflare dry-run diagnostics at the end |
 | [`staging.txt`](staging.txt) | `envs/staging` | `Plan: 135 to add, 0 to change, 0 to destroy`. Not applied |
 

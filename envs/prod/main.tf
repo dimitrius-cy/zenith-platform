@@ -14,11 +14,12 @@ locals {
 module "platform" {
   source = "../../modules/platform"
 
-  env                 = var.env
-  aws_account_id      = var.aws_account_id
-  github_repository   = var.github_repository
-  github_environment  = var.github_environment
-  ecr_repository_name = var.ecr_repository_name
+  env                        = var.env
+  aws_account_id             = var.aws_account_id
+  github_repository          = var.github_repository
+  github_oidc_subject_prefix = var.github_oidc_subject_prefix
+  github_environment         = var.github_environment
+  ecr_repository_name        = var.ecr_repository_name
 
   vpc_cidr           = var.vpc_cidr
   az_count           = var.az_count

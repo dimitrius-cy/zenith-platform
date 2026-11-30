@@ -1,9 +1,10 @@
-env                 = "staging"
-aws_region          = "eu-north-1"
-aws_account_id      = "953483531335"
-github_repository   = "dimitrius-cy/zenith-platform"
-github_environment  = "staging"
-ecr_repository_name = "zenith/checkout"
+env                        = "staging"
+aws_region                 = "eu-north-1"
+aws_account_id             = "953483531335"
+github_repository          = "dimitrius-cy/zenith-platform"
+github_oidc_subject_prefix = "repo:dimitrius-cy@352975265/zenith-platform@1477985802"
+github_environment         = "staging"
+ecr_repository_name        = "zenith/checkout"
 
 # --- Network --------------------------------------------------------------------
 # Isolated VPC in the same account (README, Key Decisions: account vs VPC isolation).
