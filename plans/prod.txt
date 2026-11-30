@@ -1946,7 +1946,8 @@ Terraform will perform the following actions:
       + cluster_name                = (known after apply)
       + configuration_values        = jsonencode(
             {
-              + env = {
+              + enableNetworkPolicy = "true"
+              + env                 = {
                   + ENABLE_PREFIX_DELEGATION = "true"
                   + WARM_PREFIX_TARGET       = "1"
                 }

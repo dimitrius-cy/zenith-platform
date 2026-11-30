@@ -55,6 +55,8 @@ module "eks" {
       before_compute           = true
       service_account_role_arn = module.vpc_cni_irsa.arn
       configuration_values = jsonencode({
+        # NetworkPolicy enforcement by the VPC CNI agent (gitops: default-deny in checkout).
+        enableNetworkPolicy = "true"
         env = {
           # /28 prefixes per ENI: many more pods per node on small instances.
           ENABLE_PREFIX_DELEGATION = "true"
