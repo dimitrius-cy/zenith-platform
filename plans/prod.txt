@@ -5031,3 +5031,27 @@ Changes to Outputs:
   + merchant_ownership_verification = {
       + "pay.acme-merchant.example" = (known after apply)
     }
+
+─── Diagnostics printed by `terraform plan` (2026-11-30, real Cloudflare API token) ───
+
+Warning: Resource Destruction Considerations
+
+  with module.platform.module.edge.cloudflare_zone_setting.tls["tls_1_3"],
+  on ../../modules/edge/zone.tf line 16, in resource "cloudflare_zone_setting" "tls":
+  16: resource "cloudflare_zone_setting" "tls" {
+
+This resource cannot be destroyed from Terraform. If you create this
+resource, it will be present in the API until manually deleted.
+
+(and one more similar warning elsewhere)
+
+Warning: failed to make http request for the dry run
+
+  with module.platform.module.edge.cloudflare_ruleset.waf_managed[0],
+  on ../../modules/edge/zone.tf line 51, in resource "cloudflare_ruleset" "waf_managed":
+  51: resource "cloudflare_ruleset" "waf_managed" {
+
+'efb7b8c949ac4650a09736fc376e9aee' is not allowed for id because not entitled
+to execute this managed ruleset
+
+(and one more similar warning elsewhere)

@@ -53,7 +53,7 @@ Read this before anything else.
 | CI: health gate | **Mock mode** while `CLUSTER_ENABLED=false` (no cluster): verifies the rendered desired state (overlay renders, schema-valid incl. CRDs, Rollout uses exactly the promoted digest). Real mode (polls `/version` + `/healthz` through Cloudflare) is implemented in [`scripts/health-gate.sh`](scripts/health-gate.sh) and switched on per environment with `CLUSTER_ENABLED=true` |
 | CI: automatic rollback on a failed health gate | **Real** (git revert of the promotion commit) |
 | Argo CD, Rollouts, Karpenter, LB Controller, External Secrets, external-dns, VictoriaMetrics | **Declared and validated** (kubeconform with CRD schemas, Trivy), not running: no cluster |
-| Cloudflare | **Plan only**. The plans used a placeholder API token (no Cloudflare reads needed except public IP ranges), so Cloudflare dry-run validation of ruleset expressions did not run. The prod WAF managed rulesets (Cloudflare Managed, OWASP) **need the Pro plan**; `dimitrius.org` is on Free |
+| Cloudflare | **Plan only, checked by the Cloudflare API.** The plans ran with a real API token, and Cloudflare dry-ran every new ruleset (`POST …/rulesets?dry_run=true`, nothing stored). Rate limiting, cache rules and the SaaS SSL rule **passed on the Free plan**. The prod WAF managed rulesets (Cloudflare Managed, OWASP) were **rejected**: `not entitled to execute this managed ruleset` ([`plans/prod.txt`](plans/prod.txt), end). They need the Pro plan, and `dimitrius.org` is on Free. Cloudflare for SaaS (fallback origin, custom hostname) has no dry run and is **not enabled** on the zone; the API answers `No quota has been allocated for this zone`. Enabling it is free for the first 100 hostnames but asks for payment details, so it was left off |
 | Stub merchant `pay.acme-merchant.example` | Reserved `.example` domain: a placeholder until a real merchant onboards |
 | Postgres | **Stub variable** (validated, TLS required), not provisioned. Backup design in ON-CALL.md |
 | App: assets from S3, Postgres, Sentry SDK | **Not implemented** in the demo service. The IRSA role, secrets and config wiring exist |
@@ -61,8 +61,8 @@ Read this before anything else.
 | `cluster_admin_cidrs` in staging | `203.0.113.0/24` (TEST-NET placeholder for the admin VPN) |
 
 **What would ship next, in order:** apply staging and switch its health gate
-to real mode; cosign signing with admission verification; Cloudflare Pro + real
-token for prod and Authenticated Origin Pulls; separate AWS accounts and a
+to real mode; cosign signing with admission verification; Cloudflare Pro and
+Cloudflare for SaaS enabled on the zone, then Authenticated Origin Pulls; separate AWS accounts and a
 staging zone; automatic deploy freeze (Budgets → SNS → Lambda → GitHub variable);
 OTel tracing and the Sentry SDK.
 
