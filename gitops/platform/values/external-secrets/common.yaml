@@ -1,0 +1,24 @@
+# Platform controllers run on the tainted "system" managed node group.
+nodeSelector:
+  zenith.io/pool: system
+tolerations:
+  - key: CriticalAddonsOnly
+    operator: Exists
+    effect: NoSchedule
+installCRDs: true
+serviceAccount:
+  name: external-secrets
+webhook:
+  nodeSelector:
+    zenith.io/pool: system
+  tolerations:
+    - key: CriticalAddonsOnly
+      operator: Exists
+      effect: NoSchedule
+certController:
+  nodeSelector:
+    zenith.io/pool: system
+  tolerations:
+    - key: CriticalAddonsOnly
+      operator: Exists
+      effect: NoSchedule

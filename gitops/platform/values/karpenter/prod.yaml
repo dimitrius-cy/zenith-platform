@@ -1,0 +1,9 @@
+settings:
+  clusterName: zenith-prod
+  # SQS queue fed by EventBridge (spot interruption, rebalance, health events)
+  interruptionQueue: zenith-prod-karpenter
+serviceAccount:
+  annotations:
+    # IRSA role from terraform: module.eks.module.karpenter (trust replaced with IRSA)
+    eks.amazonaws.com/role-arn: arn:aws:iam::953483531335:role/zenith-prod-karpenter-controller
+replicas: 2 # prod: leader election, one replica per system node

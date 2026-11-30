@@ -1,0 +1,45 @@
+# Default-deny for the namespace, then only what checkout needs.
+# Enforced by the VPC CNI network policy agent (enabled in modules/eks).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: checkout
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: checkout
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    # ALB (ip targets) and in-VPC scrapers/probes. CIDR patched per overlay.
+    - from:
+        - ipBlock:
+            cidr: 10.0.0.0/16
+      ports:
+        - port: 8080
+          protocol: TCP
+  egress:
+    - to: # cluster DNS
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    - ports: # HTTPS to AWS APIs (STS, S3) and Sentry
+        - { port: 443, protocol: TCP }
+    - to: # Postgres inside the VPC (CIDR patched per overlay)
+        - ipBlock:
+            cidr: 10.0.0.0/16
+      ports:
+        - { port: 5432, protocol: TCP }

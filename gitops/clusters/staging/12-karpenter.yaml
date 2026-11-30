@@ -1,0 +1,40 @@
+# Wave -5: Karpenter controller. Its NodePool/EC2NodeClass come in wave -3 (platform-config).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: karpenter
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-5"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  sources:
+    - repoURL: public.ecr.aws/karpenter
+      chart: karpenter
+      targetRevision: 1.15.3
+      helm:
+        releaseName: karpenter
+        valueFiles:
+          - $values/gitops/platform/values/karpenter/common.yaml
+          - $values/gitops/platform/values/karpenter/staging.yaml
+    - repoURL: https://github.com/dimitrius-cy/zenith-platform.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true # large CRDs (Karpenter, VictoriaMetrics) exceed the client-side annotation limit
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

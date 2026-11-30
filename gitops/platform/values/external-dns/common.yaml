@@ -1,0 +1,22 @@
+# Platform controllers run on the tainted "system" managed node group.
+nodeSelector:
+  zenith.io/pool: system
+tolerations:
+  - key: CriticalAddonsOnly
+    operator: Exists
+    effect: NoSchedule
+provider:
+  name: cloudflare
+sources:
+  - ingress
+domainFilters:
+  - dimitrius.org
+registry: txt
+env:
+  - name: CF_API_TOKEN
+    valueFrom:
+      secretKeyRef:
+        name: cloudflare-api-token # created by the ExternalSecret in platform-config
+        key: token
+extraArgs:
+  - --cloudflare-proxied # every record it creates is orange-clouded (behind Cloudflare)

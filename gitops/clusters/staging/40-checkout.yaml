@@ -1,0 +1,42 @@
+# Wave 0: the checkout service (Argo Rollouts canary), after every platform
+# component above is Healthy.
+#
+# Promotion = CI changes the image digest in gitops/apps/checkout/overlays/staging
+# and pushes to main; this Application syncs it within the reconciliation interval.
+# Rollback = git revert of that commit (scripts/rollback.sh), synced the same way.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: checkout
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: checkout
+  source:
+    repoURL: https://github.com/dimitrius-cy/zenith-platform.git
+    targetRevision: main
+    path: gitops/apps/checkout/overlays/staging
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: checkout
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true # a manual "kubectl edit" in the cluster is reverted to Git
+    syncOptions:
+      - ServerSideApply=true
+    retry:
+      limit: 3
+      backoff:
+        duration: 20s
+        factor: 2
+        maxDuration: 2m
+  # The HPA owns the replica count of the Rollout.
+  ignoreDifferences:
+    - group: argoproj.io
+      kind: Rollout
+      jsonPointers:
+        - /spec/replicas

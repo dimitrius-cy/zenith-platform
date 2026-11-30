@@ -1,0 +1,8 @@
+clusterName: zenith-staging
+vpcTags:
+  Name: zenith-staging
+serviceAccount:
+  annotations:
+    # IRSA role from terraform: module.eks.module.lb_controller_irsa
+    eks.amazonaws.com/role-arn: arn:aws:iam::953483531335:role/zenith-staging-aws-load-balancer-controller
+replicaCount: 1 # staging: one replica is enough

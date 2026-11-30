@@ -1,0 +1,7 @@
+clusterName: zenith-prod
+vpcTags:
+  Name: zenith-prod
+serviceAccount:
+  annotations:
+    # IRSA role from terraform: module.eks.module.lb_controller_irsa
+    eks.amazonaws.com/role-arn: arn:aws:iam::953483531335:role/zenith-prod-aws-load-balancer-controller

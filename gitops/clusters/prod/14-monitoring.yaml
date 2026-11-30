@@ -1,0 +1,41 @@
+# Wave -5: VictoriaMetrics + Grafana + Alertmanager (dashboards.md). Its CRDs (VMRule,
+# VMServiceScrape) are used by the checkout app in wave 0.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monitoring
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-5"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  sources:
+    - repoURL: https://victoriametrics.github.io/helm-charts/
+      chart: victoria-metrics-k8s-stack
+      targetRevision: 0.99.1
+      helm:
+        releaseName: monitoring
+        valueFiles:
+          - $values/gitops/platform/values/victoria-metrics/common.yaml
+          - $values/gitops/platform/values/victoria-metrics/prod.yaml
+    - repoURL: https://github.com/dimitrius-cy/zenith-platform.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true # large CRDs (Karpenter, VictoriaMetrics) exceed the client-side annotation limit
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

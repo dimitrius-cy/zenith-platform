@@ -1,0 +1,26 @@
+# Alert 3: daily cost threshold (dashboards.md, COST_NOTES.md).
+# Primary guardrail: AWS Budgets DAILY budget (Terraform modules/budget) -> SNS
+# -> on-call + prod deploy freeze. This rule mirrors it in Alertmanager so the
+# signal sits next to the service alerts. aws_billing_estimated_charges is
+# exported from CloudWatch (AWS/Billing EstimatedCharges, month-to-date) by
+# YACE (stub, dashboards.md); increase() over 24h is the last day's spend, and
+# handles the reset on the 1st of the month.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: daily-cost
+  namespace: monitoring
+spec:
+  groups:
+    - name: cost
+      interval: 15m
+      rules:
+        - alert: DailyCostThresholdExceeded
+          expr: increase(aws_billing_estimated_charges_maximum{currency="USD"}[24h]) > DAILY_BUDGET_USD
+          for: 30m
+          labels:
+            severity: ticket
+          annotations:
+            summary: "AWS spend over the last 24h is above the daily budget"
+            description: "Spent ${{ $value | printf \"%.2f\" }} in 24h. Check Karpenter limits and NAT traffic; consider PROD_DEPLOY_FREEZE (COST_NOTES.md)."
+            runbook_url: https://github.com/dimitrius-cy/zenith-platform/blob/main/COST_NOTES.md#daily-budget-guardrail

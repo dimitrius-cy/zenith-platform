@@ -1,0 +1,10 @@
+# Karpenter must never run on nodes it manages: pin it to the system node group.
+nodeSelector:
+  zenith.io/pool: system
+# (the chart already tolerates CriticalAddonsOnly)
+serviceAccount:
+  name: karpenter
+controller:
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 512Mi }

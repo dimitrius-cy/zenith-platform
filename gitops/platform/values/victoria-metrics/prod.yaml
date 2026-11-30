@@ -1,0 +1,8 @@
+# prod: sizing overrides
+vmsingle:
+  spec:
+    retentionPeriod: "90d" # SLO1 is monthly: keep more than one full window
+    storage:
+      resources:
+        requests:
+          storage: 100Gi

@@ -1,0 +1,4 @@
+# The zone is shared with prod. The TXT ownership registry keeps this instance
+# from touching records it did not create (prod records have owner zenith-prod).
+txtOwnerId: zenith-staging
+policy: sync

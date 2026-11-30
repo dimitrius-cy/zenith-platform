@@ -1,0 +1,54 @@
+# Helm values for Argo CD itself (chart argo/argo-cd 10.20.2, Argo CD v3.6).
+# Installed once per cluster by hand (README, "Bootstrap a cluster"); after that,
+# Argo CD manages everything else from Git, including its own config changes.
+
+global:
+  # Argo CD runs on the tainted "system" managed node group, never on Karpenter
+  # nodes: it must stay up while Karpenter itself is being reconciled.
+  nodeSelector:
+    zenith.io/pool: system
+  tolerations:
+    - key: CriticalAddonsOnly
+      operator: Exists
+      effect: NoSchedule
+
+dex:
+  enabled: false # no SSO in this assessment; admin login + port-forward only
+
+server:
+  # Not exposed: no Ingress/LoadBalancer for the UI. kubectl port-forward only.
+  service:
+    type: ClusterIP
+
+configs:
+  params:
+    # Reconcile Git changes every 60s instead of 180s (no webhook from GitHub yet).
+    timeout.reconciliation: 60s
+
+  cm:
+    # Sync waves across child Applications only work if Argo CD knows when a
+    # child Application is healthy. Argo CD stopped assessing Application health
+    # by default in v1.8, so without this check wave N+1 starts as soon as wave N
+    # is *applied*, not when it is *healthy*. (Argo Rollouts' Rollout health
+    # check is built in.)
+    resource.customizations.health.argoproj.io_Application: |
+      hs = {}
+      hs.status = "Progressing"
+      hs.message = ""
+      if obj.status ~= nil then
+        if obj.status.health ~= nil then
+          hs.status = obj.status.health.status
+          if obj.status.health.message ~= nil then
+            hs.message = obj.status.health.message
+          end
+        end
+      end
+      return hs
+
+  repositories:
+    # Karpenter's chart is published to an OCI registry (public ECR).
+    karpenter:
+      type: helm
+      name: karpenter
+      url: public.ecr.aws/karpenter
+      enableOCI: "true"

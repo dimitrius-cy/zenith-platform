@@ -1,0 +1,47 @@
+# Three Services for the Argo Rollouts ALB canary:
+#   checkout-root   - referenced by the Ingress; Rollouts writes a weighted
+#                     forward action for it (stable vs canary target groups)
+#   checkout-stable - pods of the current stable ReplicaSet
+#   checkout-canary - pods of the new ReplicaSet during a rollout
+# Rollouts adds the rollouts-pod-template-hash selector to stable/canary itself.
+apiVersion: v1
+kind: Service
+metadata:
+  name: checkout-root
+  labels:
+    app.kubernetes.io/name: checkout
+spec:
+  selector:
+    app.kubernetes.io/name: checkout
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: checkout-stable
+  labels:
+    app.kubernetes.io/name: checkout
+spec:
+  selector:
+    app.kubernetes.io/name: checkout
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: checkout-canary
+  labels:
+    app.kubernetes.io/name: checkout
+spec:
+  selector:
+    app.kubernetes.io/name: checkout
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

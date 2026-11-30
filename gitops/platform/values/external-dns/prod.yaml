@@ -1,0 +1,4 @@
+txtOwnerId: zenith-prod
+# upsert-only: never delete a record in prod automatically (a removed Ingress
+# should not take a merchant's checkout offline); deletions are manual.
+policy: upsert-only

@@ -1,0 +1,41 @@
+# Public entry point: an internet-facing ALB, HTTPS only, reachable from
+# Cloudflare IP ranges only (security group managed by Terraform, modules/edge).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: checkout
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip # straight to pod IPs (VPC CNI)
+    # HTTPS listener only. There is no port-80 listener at all; Cloudflare
+    # redirects http->https at the edge (always_use_https).
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/ssl-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
+    # Certificate: discovered in ACM from spec.tls hosts (created by Terraform).
+    # Security group by Name tag: Cloudflare ranges only (patched per overlay).
+    alb.ingress.kubernetes.io/security-groups: zenith-ENV-alb-cloudflare-only
+    alb.ingress.kubernetes.io/manage-backend-security-group-rules: "true"
+    alb.ingress.kubernetes.io/healthcheck-path: /readyz
+    alb.ingress.kubernetes.io/target-group-attributes: deregistration_delay.timeout_seconds=20
+    alb.ingress.kubernetes.io/load-balancer-attributes: >-
+      routing.http.drop_invalid_header_fields.enabled=true,
+      access_logs.s3.enabled=true,access_logs.s3.bucket=zenith-ENV-logs-953483531335,access_logs.s3.prefix=alb
+    # external-dns publishes these names as proxied CNAMEs to this ALB.
+    external-dns.alpha.kubernetes.io/hostname: checkout-ENV.dimitrius.org
+spec:
+  ingressClassName: alb
+  tls:
+    - hosts:
+        - checkout-ENV.dimitrius.org
+  rules:
+    # No host: the same backend serves our own hostnames and every merchant's
+    # custom hostname (Cloudflare for SaaS forwards Host = merchant domain).
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: checkout-root # Argo Rollouts manages the weighted action
+                port:
+                  name: use-annotation

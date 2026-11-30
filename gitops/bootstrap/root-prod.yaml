@@ -1,0 +1,30 @@
+# Root Application ("app of apps") for the prod cluster. Applied once after
+# Argo CD is installed:  kubectl apply -n argocd -f gitops/bootstrap/root-prod.yaml
+# It renders gitops/clusters/prod/: one child Application per component, ordered
+# by argocd.argoproj.io/sync-wave (lower waves are synced and Healthy first).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/dimitrius-cy/zenith-platform.git
+    targetRevision: main
+    path: gitops/clusters/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true    # an Application deleted from Git is deleted from the cluster
+      selfHeal: true # manual changes to child Applications are reverted to Git
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

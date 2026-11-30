@@ -1,0 +1,41 @@
+# Teach kustomize that a Rollout references ConfigMaps/Secrets like a Deployment
+# does, so generated names (checkout-config-<hash>) are rewritten in the Rollout too.
+# Based on Argo Rollouts' published kustomize transform config.
+nameReference:
+  - kind: ConfigMap
+    version: v1
+    fieldSpecs:
+      - path: spec/template/spec/containers/envFrom/configMapRef/name
+        kind: Rollout
+      - path: spec/template/spec/containers/env/valueFrom/configMapKeyRef/name
+        kind: Rollout
+      - path: spec/template/spec/volumes/configMap/name
+        kind: Rollout
+  - kind: Secret
+    version: v1
+    fieldSpecs:
+      - path: spec/template/spec/containers/envFrom/secretRef/name
+        kind: Rollout
+      - path: spec/template/spec/containers/env/valueFrom/secretKeyRef/name
+        kind: Rollout
+      - path: spec/template/spec/volumes/secret/secretName
+        kind: Rollout
+  - kind: Service
+    version: v1
+    fieldSpecs:
+      - path: spec/strategy/canary/canaryService
+        kind: Rollout
+      - path: spec/strategy/canary/stableService
+        kind: Rollout
+      - path: spec/strategy/canary/trafficRouting/alb/rootService
+        kind: Rollout
+  - kind: Ingress
+    group: networking.k8s.io
+    fieldSpecs:
+      - path: spec/strategy/canary/trafficRouting/alb/ingress
+        kind: Rollout
+  - kind: AnalysisTemplate
+    group: argoproj.io
+    fieldSpecs:
+      - path: spec/strategy/canary/analysis/templates/templateName
+        kind: Rollout

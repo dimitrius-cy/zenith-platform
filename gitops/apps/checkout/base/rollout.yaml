@@ -1,0 +1,124 @@
+# Canary rollout of the checkout service.
+#
+# Gates inside the cluster (the CI gates are in .github/workflows/ci.yml):
+#   - traffic shifts in steps through the ALB (weighted target groups), so a bad
+#     version only ever sees a slice of real traffic;
+#   - background analysis (AnalysisTemplate checkout-canary) runs from the first
+#     step: error rate > 2% or P95 > 300 ms on /api/checkout, or a failing
+#     /version probe, aborts the rollout;
+#   - abort = all traffic back to the stable ReplicaSet (the last known-good
+#     digest) within seconds, canary scaled down. CI then sees the health gate
+#     fail and git-reverts the promotion commit, so Git matches the cluster again.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: checkout
+  labels:
+    app.kubernetes.io/name: checkout
+spec:
+  # replicas: owned by the HPA (hpa.yaml); Argo CD ignores the field.
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: checkout
+  # A canary that never becomes ready (crash loop, failing readiness) is
+  # aborted after 10 minutes instead of hanging.
+  progressDeadlineSeconds: 600
+  progressDeadlineAbort: true
+  strategy:
+    canary:
+      stableService: checkout-stable
+      canaryService: checkout-canary
+      trafficRouting:
+        alb:
+          ingress: checkout
+          rootService: checkout-root
+          servicePort: 80
+      analysis:
+        templates:
+          - templateName: checkout-canary
+        startingStep: 1 # from the first traffic shift
+        args:
+          - name: canary-hash
+            valueFrom:
+              podTemplateHashValue: Latest
+      # Steps are patched per environment (overlays/*/kustomization.yaml).
+      steps:
+        - setWeight: 10
+        - pause: { duration: 5m }
+        - setWeight: 50
+        - pause: { duration: 5m }
+      # Keep the aborted canary's pods 30s for debugging, then scale them down.
+      abortScaleDownDelaySeconds: 30
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: checkout
+    spec:
+      serviceAccountName: checkout
+      # The app does not call the Kubernetes API. The IRSA web-identity token is
+      # a separate projected volume, so IRSA still works.
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 40 # > app drain (5s) + shutdown grace (20s)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        # Survive an AZ outage: replicas spread across zones.
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: checkout
+          matchLabelKeys: ["rollouts-pod-template-hash"]
+        # Survive a spot reclaim wave: mix spot and on-demand nodes (prod pool has both).
+        - maxSkew: 1
+          topologyKey: karpenter.sh/capacity-type
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: checkout
+          matchLabelKeys: ["rollouts-pod-template-hash"]
+      containers:
+        - name: checkout
+          image: checkout # replaced by kustomize "images" with ECR repo @ digest
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: PORT
+              value: "8080"
+            - name: FAULT_ERROR_RATE
+              value: "0"
+          envFrom:
+            - configMapRef:
+                name: checkout-config # Postgres host/port/db (non-secret), per overlay
+            - secretRef:
+                name: checkout-secrets # from Secrets Manager via External Secrets
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 2
+            failureThreshold: 15
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            failureThreshold: 2
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              memory: 128Mi # no CPU limit: avoid CFS throttling on a latency SLO
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

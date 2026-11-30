@@ -1,0 +1,6 @@
+# Kustomize component, included by every overlay: applies the Rollout
+# name-reference config at the overlay level, where the ConfigMap is generated.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+configurations:
+  - rollout.yaml

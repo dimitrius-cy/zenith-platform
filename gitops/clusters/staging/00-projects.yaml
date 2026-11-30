@@ -1,0 +1,45 @@
+# AppProjects separate what platform components and the checkout team may do.
+# Wave -10: projects must exist before any Application that references them.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-10"
+spec:
+  description: Cluster add-ons (controllers, CRDs, cluster-wide config)
+  sourceRepos:
+    - https://github.com/dimitrius-cy/zenith-platform.git
+    - https://aws.github.io/eks-charts
+    - https://argoproj.github.io/argo-helm
+    - https://charts.external-secrets.io
+    - https://kubernetes-sigs.github.io/external-dns/
+    - https://victoriametrics.github.io/helm-charts/
+    - public.ecr.aws/karpenter
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: "*"
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: checkout
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-10"
+spec:
+  description: The checkout service. Namespaced resources in "checkout" only.
+  sourceRepos:
+    - https://github.com/dimitrius-cy/zenith-platform.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: checkout
+  # The only cluster-scoped object the app may own is its Namespace
+  # (Pod Security labels are set there).
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace

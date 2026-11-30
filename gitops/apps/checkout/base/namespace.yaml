@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: checkout
+  labels:
+    # Pod Security Admission: reject any pod that is not "restricted"
+    # (non-root, no privilege escalation, dropped capabilities, seccomp).
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted

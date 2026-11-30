@@ -1,0 +1,11 @@
+# Voluntary disruptions (Karpenter consolidation, node expiry, upgrades) take
+# down at most one checkout pod at a time.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: checkout
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: checkout

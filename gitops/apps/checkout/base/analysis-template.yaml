@@ -1,0 +1,41 @@
+# Canary health, evaluated every minute against the canary pods only
+# (label rollouts_pod_template_hash = the new ReplicaSet). Thresholds match the
+# SLOs and alerts in dashboards.md. "NaN" (no traffic yet) does not fail the canary.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: checkout-canary
+spec:
+  args:
+    - name: canary-hash
+  metrics:
+    - name: error-rate
+      interval: 1m
+      failureLimit: 1 # second failed measurement aborts
+      successCondition: len(result) == 0 || isNaN(result[0]) || result[0] <= 0.02
+      provider:
+        prometheus: # VictoriaMetrics speaks the Prometheus query API
+          address: http://vmsingle-vm.monitoring.svc:8428
+          query: |
+            sum(rate(http_requests_total{namespace="checkout",route="/api/checkout",code=~"5..",rollouts_pod_template_hash="{{args.canary-hash}}"}[2m]))
+            /
+            sum(rate(http_requests_total{namespace="checkout",route="/api/checkout",rollouts_pod_template_hash="{{args.canary-hash}}"}[2m]))
+    - name: latency-p95
+      interval: 1m
+      failureLimit: 1
+      successCondition: len(result) == 0 || isNaN(result[0]) || result[0] <= 0.3
+      provider:
+        prometheus:
+          address: http://vmsingle-vm.monitoring.svc:8428
+          query: |
+            histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{namespace="checkout",route="/api/checkout",rollouts_pod_template_hash="{{args.canary-hash}}"}[2m])))
+    - name: canary-version-endpoint
+      # Direct probe of the canary Service, independent of the metrics pipeline.
+      interval: 30s
+      failureLimit: 2
+      successCondition: result != ""
+      provider:
+        web:
+          url: http://checkout-canary.checkout.svc/version
+          jsonPath: "{$.version}"
+          timeoutSeconds: 5

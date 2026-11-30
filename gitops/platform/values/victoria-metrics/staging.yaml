@@ -1,0 +1,4 @@
+# staging: sizing overrides
+vmsingle:
+  spec:
+    retentionPeriod: "7d"

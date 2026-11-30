@@ -1,0 +1,5 @@
+serviceAccount:
+  annotations:
+    # IRSA role from terraform: module.eks.module.external_secrets_irsa
+    # Can read zenith/staging/* in Secrets Manager and nothing else.
+    eks.amazonaws.com/role-arn: arn:aws:iam::953483531335:role/zenith-staging-external-secrets

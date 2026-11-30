@@ -1,0 +1,50 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+patches:
+  - target:
+      kind: EC2NodeClass
+      name: default
+    patch: |-
+      - op: replace
+        path: /spec/role
+        value: zenith-staging-karpenter-node
+      - op: replace
+        path: /spec/subnetSelectorTerms/0/tags/karpenter.sh~1discovery
+        value: zenith-staging
+      - op: replace
+        path: /spec/securityGroupSelectorTerms/0/tags/karpenter.sh~1discovery
+        value: zenith-staging
+      - op: add
+        path: /spec/tags/Environment
+        value: staging
+  - target:
+      kind: NodePool
+      name: general
+    patch: |-
+      # staging: spot only (~70% cheaper); interruptions are acceptable here.
+      - op: replace
+        path: /spec/template/spec/requirements/1/values
+        value: ["spot"]
+      - op: replace
+        path: /spec/limits/cpu
+        value: "16"
+      - op: replace
+        path: /spec/limits/memory
+        value: 32Gi
+  - target:
+      kind: ExternalSecret
+      name: cloudflare-api-token
+    patch: |-
+      - op: replace
+        path: /spec/data/0/remoteRef/key
+        value: zenith/staging/platform/cloudflare-api-token
+  - target:
+      kind: VMRule
+      name: daily-cost
+    patch: |-
+      # same value as daily_budget_usd in envs/staging/terraform.tfvars
+      - op: replace
+        path: /spec/groups/0/rules/0/expr
+        value: increase(aws_billing_estimated_charges_maximum{currency="USD"}[24h]) > 12

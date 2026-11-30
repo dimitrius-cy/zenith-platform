@@ -1,0 +1,30 @@
+# Wave -3: cluster-wide custom resources that need the wave -5 CRDs:
+# Karpenter EC2NodeClass + NodePool, the Secrets Manager ClusterSecretStore and
+# the external-dns Cloudflare token (ExternalSecret).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: platform-config
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  source:
+    repoURL: https://github.com/dimitrius-cy/zenith-platform.git
+    targetRevision: main
+    path: gitops/platform/config/overlays/staging
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

@@ -1,0 +1,96 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: checkout
+resources:
+  - ../../base
+components:
+  - ../../components/rollout-names # rewrite generated ConfigMap names inside the Rollout
+
+# --- Promotion target -------------------------------------------------------------
+# CI changes only this digest (.github/workflows/ci.yml, job deploy-staging), in one
+# commit "deploy(staging): ...". Rolling back = reverting that commit.
+# Images are referenced by digest, never by tag: what passed the gates is
+# byte-for-byte what runs. The initial value is a placeholder until the first promotion.
+images:
+  - name: checkout
+    newName: 953483531335.dkr.ecr.eu-north-1.amazonaws.com/zenith/checkout
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+
+# Non-secret runtime config. Values mirror envs/staging/terraform.tfvars (postgres
+# stub, assets bucket). A change here rolls out through the canary like code.
+configMapGenerator:
+  - name: checkout-config
+    literals:
+      - DEPLOY_ENV=staging
+      - DB_ADDR=checkout-db.staging.zenith.internal:5432 # host:port of the Postgres stub
+      - DB_NAME=checkout
+      - DB_SSLMODE=require
+      - ASSETS_BUCKET=zenith-staging-assets-953483531335
+
+patches:
+  - target:
+      kind: ServiceAccount
+      name: checkout
+    patch: |-
+      - op: replace
+        path: /metadata/annotations/eks.amazonaws.com~1role-arn
+        value: arn:aws:iam::953483531335:role/staging-assets-reader
+  - target:
+      kind: Ingress
+      name: checkout
+    patch: |-
+      - op: replace
+        path: /metadata/annotations/alb.ingress.kubernetes.io~1security-groups
+        value: zenith-staging-alb-cloudflare-only
+      - op: replace
+        path: /metadata/annotations/alb.ingress.kubernetes.io~1load-balancer-attributes
+        value: routing.http.drop_invalid_header_fields.enabled=true,access_logs.s3.enabled=true,access_logs.s3.bucket=zenith-staging-logs-953483531335,access_logs.s3.prefix=alb
+      - op: replace
+        path: /metadata/annotations/external-dns.alpha.kubernetes.io~1hostname
+        value: checkout-staging.dimitrius.org
+      - op: replace
+        path: /spec/tls/0/hosts
+        value:
+        - checkout-staging.dimitrius.org
+  - target:
+      kind: NetworkPolicy
+      name: checkout
+    patch: |-
+      - op: replace
+        path: /spec/ingress/0/from/0/ipBlock/cidr
+        value: 10.30.0.0/16
+      - op: replace
+        path: /spec/egress/2/to/0/ipBlock/cidr
+        value: 10.30.0.0/16
+  - target:
+      kind: ExternalSecret
+      name: checkout
+    patch: |-
+      - op: replace
+        path: /spec/data/0/remoteRef/key
+        value: zenith/staging/checkout/postgres
+      - op: replace
+        path: /spec/data/1/remoteRef/key
+        value: zenith/staging/checkout/postgres
+      - op: replace
+        path: /spec/data/2/remoteRef/key
+        value: zenith/staging/checkout/sentry-dsn
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: checkout
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 2
+  - target:
+      kind: Rollout
+      name: checkout
+    patch: |-
+      # staging: shorter steps; the CI health gate drives smoke traffic meanwhile.
+      - op: replace
+        path: /spec/strategy/canary/steps
+        value:
+        - setWeight: 25
+        - pause: { duration: 2m }
+        - setWeight: 50
+        - pause: { duration: 2m }

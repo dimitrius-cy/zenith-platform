@@ -1,0 +1,9 @@
+settings:
+  clusterName: zenith-staging
+  # SQS queue fed by EventBridge (spot interruption, rebalance, health events)
+  interruptionQueue: zenith-staging-karpenter
+serviceAccount:
+  annotations:
+    # IRSA role from terraform: module.eks.module.karpenter (trust replaced with IRSA)
+    eks.amazonaws.com/role-arn: arn:aws:iam::953483531335:role/zenith-staging-karpenter-controller
+replicas: 1 # staging: no HA for the controller

@@ -1,0 +1,30 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: checkout
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: zenith-checkout
+    includeSelectors: false
+resources:
+  - namespace.yaml
+  - serviceaccount.yaml
+  - services.yaml
+  - rollout.yaml
+  - analysis-template.yaml
+  - ingress.yaml
+  - hpa.yaml
+  - pdb.yaml
+  - networkpolicy.yaml
+  - externalsecret.yaml
+  - monitoring.yaml
+# Grafana's sidecar loads ConfigMaps labelled grafana_dashboard=1 (dashboards.md).
+configMapGenerator:
+  - name: checkout-slo-dashboard
+    files:
+      - dashboards/checkout-slo.json
+    options:
+      disableNameSuffixHash: true
+      labels:
+        grafana_dashboard: "1"
+# The image (ECR repository @ digest) is set in each overlay: the digest is
+# the promotion unit and differs per environment.

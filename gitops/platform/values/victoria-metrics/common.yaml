@@ -1,0 +1,24 @@
+# victoria-metrics-k8s-stack: vmagent (scrape) -> vmsingle (TSDB) -> vmalert
+# (rules) -> alertmanager; Grafana for dashboards. See dashboards.md.
+# Short resource names: the VictoriaMetrics query endpoint becomes
+# http://vmsingle-vm.monitoring.svc:8428 (used by the canary AnalysisTemplate).
+fullnameOverride: vm
+defaultRules:
+  create: true
+vmsingle:
+  spec:
+    retentionPeriod: "30d"
+    storage:
+      resources:
+        requests:
+          storage: 20Gi
+grafana:
+  enabled: true
+  sidecar:
+    dashboards:
+      enabled: true # picks up ConfigMaps labelled grafana_dashboard=1 (checkout SLO dashboard)
+      searchNamespace: ALL
+alertmanager:
+  enabled: true
+  # Routing (Slack/PagerDuty receivers) is configured from a Secret synced by
+  # External Secrets; see dashboards.md, "Alert routing".

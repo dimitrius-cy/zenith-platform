@@ -1,0 +1,51 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+patches:
+  - target:
+      kind: EC2NodeClass
+      name: default
+    patch: |-
+      - op: replace
+        path: /spec/role
+        value: zenith-prod-karpenter-node
+      - op: replace
+        path: /spec/subnetSelectorTerms/0/tags/karpenter.sh~1discovery
+        value: zenith-prod
+      - op: replace
+        path: /spec/securityGroupSelectorTerms/0/tags/karpenter.sh~1discovery
+        value: zenith-prod
+      - op: add
+        path: /spec/tags/Environment
+        value: prod
+  - target:
+      kind: NodePool
+      name: general
+    patch: |-
+      # prod: spot and on-demand; the checkout Rollout spreads across capacity types,
+            # so a spot reclaim wave can never take all replicas.
+      - op: replace
+        path: /spec/template/spec/requirements/1/values
+        value: ["spot", "on-demand"]
+      - op: replace
+        path: /spec/limits/cpu
+        value: "200"
+      - op: replace
+        path: /spec/limits/memory
+        value: 400Gi
+  - target:
+      kind: ExternalSecret
+      name: cloudflare-api-token
+    patch: |-
+      - op: replace
+        path: /spec/data/0/remoteRef/key
+        value: zenith/prod/platform/cloudflare-api-token
+  - target:
+      kind: VMRule
+      name: daily-cost
+    patch: |-
+      # same value as daily_budget_usd in envs/prod/terraform.tfvars
+      - op: replace
+        path: /spec/groups/0/rules/0/expr
+        value: increase(aws_billing_estimated_charges_maximum{currency="USD"}[24h]) > 40

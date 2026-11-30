@@ -1,0 +1,97 @@
+# Service-owned observability: scrape config and alert rules ship with the
+# service, through the same review and promotion as the code (dashboards.md).
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  name: checkout
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: checkout
+  # Only the root service: it selects every pod (stable and canary) once.
+  namespaceSelector:
+    matchNames: ["checkout"]
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+  # Keep the ReplicaSet hash as a label, so canary and stable pods can be
+  # compared (AnalysisTemplate checkout-canary filters on it).
+  podTargetLabels:
+    - rollouts-pod-template-hash
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: checkout-slo
+spec:
+  groups:
+    # --- SLIs (recording rules) --------------------------------------------------
+    # SLO1: 99.9% of /api/checkout requests per month are not 5xx.
+    # Error budget = 0.1%. Ratios are recorded over the burn-rate windows.
+    - name: checkout-sli
+      interval: 30s
+      rules:
+        - record: checkout:sli_error_ratio:rate5m
+          expr: |
+            sum(rate(http_requests_total{namespace="checkout",route="/api/checkout",code=~"5.."}[5m]))
+            / sum(rate(http_requests_total{namespace="checkout",route="/api/checkout"}[5m]))
+        - record: checkout:sli_error_ratio:rate30m
+          expr: |
+            sum(rate(http_requests_total{namespace="checkout",route="/api/checkout",code=~"5.."}[30m]))
+            / sum(rate(http_requests_total{namespace="checkout",route="/api/checkout"}[30m]))
+        - record: checkout:sli_error_ratio:rate1h
+          expr: |
+            sum(rate(http_requests_total{namespace="checkout",route="/api/checkout",code=~"5.."}[1h]))
+            / sum(rate(http_requests_total{namespace="checkout",route="/api/checkout"}[1h]))
+        - record: checkout:sli_error_ratio:rate6h
+          expr: |
+            sum(rate(http_requests_total{namespace="checkout",route="/api/checkout",code=~"5.."}[6h]))
+            / sum(rate(http_requests_total{namespace="checkout",route="/api/checkout"}[6h]))
+        # SLO2: P95 latency of /api/checkout <= 300 ms.
+        - record: checkout:latency_p95_seconds:rate5m
+          expr: |
+            histogram_quantile(0.95,
+              sum by (le) (rate(http_request_duration_seconds_bucket{namespace="checkout",route="/api/checkout"}[5m])))
+
+    # --- Alerts -------------------------------------------------------------------
+    - name: checkout-alerts
+      rules:
+        # Alert 1: SLO burn rate (multi-window, multi-burn-rate; Google SRE workbook).
+        # 14.4x burns 2% of the monthly budget in 1h; 6x burns 5% in 6h. The short
+        # window makes the alert stop quickly once the problem is fixed.
+        - alert: CheckoutErrorBudgetBurn
+          expr: |
+            (checkout:sli_error_ratio:rate1h > (14.4 * 0.001) and checkout:sli_error_ratio:rate5m > (14.4 * 0.001))
+            or
+            (checkout:sli_error_ratio:rate6h > (6 * 0.001) and checkout:sli_error_ratio:rate30m > (6 * 0.001))
+          for: 2m
+          labels:
+            severity: page
+            slo: checkout-availability
+          annotations:
+            summary: "Checkout is burning its 99.9% availability error budget too fast"
+            description: "5xx ratio 1h={{ $value | humanizePercentage }}. At this rate the monthly budget is gone in days."
+            runbook_url: https://github.com/dimitrius-cy/zenith-platform/blob/main/ON-CALL.md#first-15-minutes
+
+        # Alert 2: 5-minute error rate above 2% (also the canary abort threshold).
+        - alert: CheckoutHighErrorRate
+          expr: checkout:sli_error_ratio:rate5m > 0.02
+          for: 5m
+          labels:
+            severity: page
+          annotations:
+            summary: "Checkout 5xx rate above 2% for 5 minutes"
+            description: "Current 5xx ratio {{ $value | humanizePercentage }} on /api/checkout."
+            runbook_url: https://github.com/dimitrius-cy/zenith-platform/blob/main/ON-CALL.md#first-15-minutes
+
+        # SLO2 companion (latency); ticket-level, not paging.
+        - alert: CheckoutLatencyP95AboveSLO
+          expr: checkout:latency_p95_seconds:rate5m > 0.3
+          for: 10m
+          labels:
+            severity: ticket
+            slo: checkout-latency
+          annotations:
+            summary: "Checkout P95 latency above 300 ms for 10 minutes"
+            runbook_url: https://github.com/dimitrius-cy/zenith-platform/blob/main/ON-CALL.md#first-15-minutes
