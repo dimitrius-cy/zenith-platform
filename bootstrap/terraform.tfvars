@@ -1,0 +1,5 @@
+aws_region          = "eu-north-1"
+aws_account_id      = "953483531335"
+github_repository   = "dimitrius-cy/zenith-platform"
+state_bucket_name   = "zenith-tfstate-953483531335"
+ecr_repository_name = "zenith/checkout"
