@@ -1,0 +1,6 @@
+# Only go.mod, go.sum and *.go are needed in the build context.
+*
+!go.mod
+!go.sum
+!*.go
+*_test.go
