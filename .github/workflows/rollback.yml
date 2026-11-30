@@ -1,0 +1,51 @@
+# One-command manual rollback (README, "Rollback"):
+#
+#   gh workflow run rollback.yml -f environment=production
+#   gh workflow run rollback.yml -f environment=production -f to_digest=sha256:...
+#
+# Reverts the latest promotion of the environment in Git (or pins an explicit
+# digest) and pushes to main; Argo CD syncs the last known-good digest within a
+# minute. Same approval gate as a deploy (the GitHub environment), same
+# concurrency group, so a rollback never races a promotion.
+name: rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to roll back
+        type: choice
+        options: [staging, production]
+        required: true
+      to_digest:
+        description: Optional explicit image digest (sha256:...) to pin instead of reverting the latest promotion
+        type: string
+        required: false
+
+permissions: {}
+
+jobs:
+  rollback:
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: deploy-${{ inputs.environment == 'production' && 'prod' || 'staging' }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Roll back
+        env:
+          TARGET_ENV: ${{ inputs.environment }}
+          TO_DIGEST: ${{ inputs.to_digest }}
+        run: |
+          if [[ -n "$TO_DIGEST" ]]; then
+            scripts/rollback.sh "$TARGET_ENV" --to "$TO_DIGEST" --push
+          else
+            scripts/rollback.sh "$TARGET_ENV" --push
+          fi
+          git log -1 --format='%h %s' >> "$GITHUB_STEP_SUMMARY"

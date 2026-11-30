@@ -1,0 +1,369 @@
+# CI/CD for the checkout service: build -> test -> image -> Trivy gate -> ECR ->
+# staging (approval + health gate) -> prod (approval + health gate), with
+# automatic Git-revert rollback when a health gate fails.
+#
+#   PR:            test + build + scan, nothing is pushed, no AWS access at all.
+#   push to main:  the full chain below. One image is built per commit and the same
+#                  digest is promoted to staging, then to prod (never rebuilt).
+#
+#   test ─▶ build (image, Trivy, push sha-<commit> + <semver>)
+#             └─▶ deploy-staging  [approval: environment "staging"]   promote ─▶ health gate ─▶ (fail: rollback)
+#                   └─▶ deploy-prod [approval: environment "production"] promote ─▶ health gate ─▶ (fail: rollback)
+#                                                                         └─▶ git tag v<semver> (release marker)
+#
+# Gates and where they are enforced:
+#   - Trivy HIGH/CRITICAL: exit code 1 in `build`, before `docker push`.
+#     An image that fails the scan never reaches ECR.
+#   - Manual approval: GitHub environments "staging" and "production" with
+#     required reviewers. The job does not start until approved. The AWS deploy
+#     roles trust only `repo:<repo>:environment:<env>` (modules/github-deploy-role),
+#     so IAM enforces the approval as well.
+#   - Health gate: scripts/health-gate.sh after each promotion. prod `needs`
+#     deploy-staging, so prod cannot start unless staging's health gate passed.
+#   - Deploy freeze: repository variable PROD_DEPLOY_FREEZE=true skips prod
+#     (cost guardrail, COST_NOTES.md). Staging keeps working.
+#
+# Rollback: a failed health gate runs scripts/rollback.sh, which git-reverts the
+# promotion commit so the overlay points at the last known-good digest again.
+# Argo CD syncs it. Manual one-command rollback:
+#   gh workflow run rollback.yml -f environment=production
+#
+# Actions are pinned to full commit SHAs (tag in the comment), because a tag can
+# be moved by whoever controls the action's repository.
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - ".github/workflows/ci.yml"
+      - "scripts/**"
+  pull_request:
+    paths:
+      - "app/**"
+      - ".github/workflows/ci.yml"
+      - "scripts/**"
+  workflow_dispatch: {}
+
+# Nothing by default; every job asks for exactly what it needs.
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # Cancel superseded PR runs; never cancel a main run halfway through a deploy.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  AWS_REGION: eu-north-1
+  ECR_REPOSITORY: zenith/checkout
+
+jobs:
+  # ---------------------------------------------------------------------------
+  test:
+    name: test (go vet, unit tests)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: app/go.mod
+          cache-dependency-path: app/go.sum
+
+      - name: gofmt
+        working-directory: app
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; echo "::error::run gofmt"; exit 1; }
+
+      - name: go vet
+        working-directory: app
+        run: go vet ./...
+
+      - name: go test
+        working-directory: app
+        run: go test -race -count=1 -coverprofile=coverage.out ./...
+
+  # ---------------------------------------------------------------------------
+  build:
+    name: build, scan, publish
+    needs: test
+    # Native arm64: the image runs on Graviton nodes; no QEMU emulation.
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      id-token: write # GitHub OIDC -> AWS STS (publish role); main only, see trust policy
+      security-events: write # upload Trivy SARIF to the Security tab
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      digest: ${{ steps.publish.outputs.digest }}
+      image: ${{ steps.meta.outputs.image }}
+    env:
+      PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    steps:
+      # Part 3 fix A: the workspace is empty until checkout.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Image metadata (sha + semver tags)
+        id: meta
+        env:
+          ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID || '000000000000' }}
+        run: |
+          # semver = MAJOR.MINOR from app/VERSION + PATCH = run number: unique per main build.
+          version="$(tr -d '[:space:]' < app/VERSION).${GITHUB_RUN_NUMBER}"
+          image="${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPOSITORY}"
+          {
+            echo "version=${version}"
+            echo "image=${image}"
+            echo "sha_tag=sha-${GITHUB_SHA::7}"
+          } >> "$GITHUB_OUTPUT"
+
+      # Part 3 fix B: short-lived credentials via OIDC, no stored AWS keys.
+      - name: AWS credentials (OIDC, publish role)
+        if: env.PUBLISH == 'true'
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_PUBLISH_ROLE_ARN }}
+          role-session-name: gha-build-${{ github.run_id }}-${{ github.run_attempt }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # Login BEFORE the build (private base images and the push need it).
+      - name: Log in to ECR
+        if: env.PUBLISH == 'true'
+        run: |
+          aws ecr get-login-password --region "$AWS_REGION" \
+            | docker login --username AWS --password-stdin "${{ steps.meta.outputs.image }}"
+
+      # Tags are immutable in ECR. On a "re-run all jobs" the commit's image
+      # already exists: reuse it (it was scanned before its first push) instead of
+      # failing the push or publishing a second, different build of the same commit.
+      - name: Reuse an existing image for this commit
+        id: existing
+        if: env.PUBLISH == 'true'
+        run: |
+          digest="$(aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+            --image-ids imageTag="${{ steps.meta.outputs.sha_tag }}" \
+            --query 'imageDetails[0].imageDigest' --output text 2>/dev/null || true)"
+          if [[ "$digest" == sha256:* ]]; then
+            echo "::notice::image ${{ steps.meta.outputs.sha_tag }} already in ECR ($digest), reusing it"
+            echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.existing.outputs.digest == ''
+
+      # Part 3 fix A: explicit Dockerfile and context (app/). Loaded into the
+      # local daemon only. Nothing leaves the runner before the scan.
+      - name: Build image
+        if: steps.existing.outputs.digest == ''
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: app
+          file: app/Dockerfile
+          platforms: linux/arm64
+          load: true
+          push: false
+          provenance: false
+          tags: |
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.sha_tag }}
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            COMMIT=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        if: steps.existing.outputs.digest == ''
+        with:
+          version: v0.76.2
+          cache: true
+
+      # SECURITY GATE. Exit code 1 on any fixable HIGH/CRITICAL vulnerability or
+      # secret: the job stops and nothing is pushed. No continue-on-error.
+      - name: Trivy scan (blocking)
+        if: steps.existing.outputs.digest == ''
+        run: |
+          trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed \
+            --scanners vuln,secret --format table \
+            "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.sha_tag }}"
+
+      # Same scan as SARIF for the GitHub Security tab. Informational; runs even
+      # when the gate failed, so the findings are visible there.
+      - name: Trivy SARIF report
+        if: always() && steps.existing.outputs.digest == ''
+        run: |
+          trivy image --exit-code 0 --severity HIGH,CRITICAL,MEDIUM --ignore-unfixed \
+            --format sarif --output trivy.sarif \
+            "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.sha_tag }}"
+      - name: Upload SARIF
+        if: always() && steps.existing.outputs.digest == '' && hashFiles('trivy.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-image
+
+      # Reached only if the scan passed. Both tags point to the same digest.
+      - name: Push to ECR
+        id: publish
+        if: env.PUBLISH == 'true'
+        run: |
+          if [[ -n "${{ steps.existing.outputs.digest }}" ]]; then
+            digest="${{ steps.existing.outputs.digest }}"
+          else
+            docker push "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.sha_tag }}"
+            docker push "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}"
+            digest="$(aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+              --image-ids imageTag="${{ steps.meta.outputs.sha_tag }}" \
+              --query 'imageDetails[0].imageDigest' --output text)"
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Published"
+            echo "| | |"
+            echo "|---|---|"
+            echo "| image | \`${{ steps.meta.outputs.image }}\` |"
+            echo "| tags | \`${{ steps.meta.outputs.sha_tag }}\`, \`${{ steps.meta.outputs.version }}\` |"
+            echo "| digest | \`$digest\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------------------
+  deploy-staging:
+    name: deploy staging
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    # APPROVAL GATE 1: environment "staging" has required reviewers.
+    environment:
+      name: staging
+      url: https://checkout-staging.dimitrius.org
+    # One promotion at a time per environment (rollback.yml uses the same group).
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    permissions:
+      contents: write # commit the promotion (and the revert) to gitops/
+      id-token: write # GitHub OIDC -> staging deploy role
+    env:
+      DEPLOY_ENV: staging
+      VERSION: ${{ needs.build.outputs.version }}
+      DIGEST: ${{ needs.build.outputs.digest }}
+      CLUSTER_ENABLED: ${{ vars.CLUSTER_ENABLED || 'false' }}
+      APP_URL: https://checkout-staging.dimitrius.org
+      HEALTH_GATE_TIMEOUT: "900"
+    steps: &deploy-steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0 # rollback needs history to find the promotion commit
+
+      - name: Install kubeconform
+        run: |
+          curl -fsSLo /tmp/kc.tgz https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz
+          echo "9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883  /tmp/kc.tgz" | sha256sum -c -
+          sudo tar -xzf /tmp/kc.tgz -C /usr/local/bin kubeconform
+
+      # Real clusters only: the deploy role (trusted for this environment only)
+      # verifies the digest exists in ECR and ECR's own scan found no HIGH/CRITICAL.
+      - name: AWS credentials (OIDC, deploy role)
+        if: env.CLUSTER_ENABLED == 'true'
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: gha-deploy-${{ env.DEPLOY_ENV }}-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Verify artifact in ECR
+        if: env.CLUSTER_ENABLED == 'true'
+        run: |
+          aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids imageDigest="$DIGEST" >/dev/null
+          aws ecr wait image-scan-complete --repository-name "$ECR_REPOSITORY" --image-id imageDigest="$DIGEST"
+          counts="$(aws ecr describe-image-scan-findings --repository-name "$ECR_REPOSITORY" \
+            --image-id imageDigest="$DIGEST" --query 'imageScanFindings.findingSeverityCounts' --output json)"
+          echo "ECR scan: $counts"
+          jq -e '(.HIGH // 0) == 0 and (.CRITICAL // 0) == 0' <<<"$counts" >/dev/null
+
+      # PROMOTION: change the digest in gitops/apps/checkout/overlays/<env> and
+      # push to main. Argo CD (pull-based) applies it; CI has no cluster access.
+      - name: Promote (Git commit)
+        id: promote
+        run: |
+          commit="$(scripts/promote.sh "$DEPLOY_ENV" "$DIGEST" "$VERSION" --push)"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "Promoted $VERSION ($DIGEST) to $DEPLOY_ENV in $commit" >> "$GITHUB_STEP_SUMMARY"
+
+      # HEALTH GATE: the new version must serve healthily (all canary steps
+      # passed) before this job succeeds.
+      - name: Health gate
+        run: scripts/health-gate.sh "$DEPLOY_ENV" "$VERSION" "$DIGEST"
+
+      # ROLLBACK: only if the health gate (or anything after the promotion)
+      # failed. Revert the promotion commit, so the overlay returns to the last
+      # known-good digest; Argo CD syncs it. The job stays failed, so the next
+      # environment never starts.
+      - name: Roll back (git revert promotion)
+        if: failure() && steps.promote.outputs.commit != ''
+        run: |
+          git pull --rebase origin main
+          scripts/rollback.sh "$DEPLOY_ENV" --commit "${{ steps.promote.outputs.commit }}" --push
+          echo "::error::Health gate failed: $DEPLOY_ENV rolled back to the last known-good digest" >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------------------
+  deploy-prod:
+    name: deploy prod
+    needs: [build, deploy-staging] # staging health gate must have passed
+    # Cost guardrail: PROD_DEPLOY_FREEZE=true pauses prod promotions.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.PROD_DEPLOY_FREEZE != 'true'
+    runs-on: ubuntu-24.04
+    # APPROVAL GATE 2: environment "production" has its own required reviewers.
+    environment:
+      name: production
+      url: https://checkout.dimitrius.org
+    concurrency:
+      group: deploy-prod
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      DEPLOY_ENV: prod
+      VERSION: ${{ needs.build.outputs.version }}
+      DIGEST: ${{ needs.build.outputs.digest }}
+      CLUSTER_ENABLED: ${{ vars.CLUSTER_ENABLED || 'false' }}
+      APP_URL: https://checkout.dimitrius.org
+      HEALTH_GATE_TIMEOUT: "1800" # prod canary steps take ~20 min
+    # Same steps as staging (YAML anchor); only the env block above differs.
+    steps: *deploy-steps
+
+  # Release marker: the semver tag in Git points at the commit whose image is
+  # now live in prod (the image already carries the same semver tag in ECR).
+  tag-release:
+    name: tag release
+    needs: [build, deploy-prod]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - env:
+          VERSION: ${{ needs.build.outputs.version }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "v$VERSION" -m "checkout $VERSION ($DIGEST) live in prod" "$GITHUB_SHA"
+          git push origin "v$VERSION"
+
+  prod-freeze-notice:
+    name: prod deploy frozen
+    needs: deploy-staging
+    if: github.ref == 'refs/heads/main' && vars.PROD_DEPLOY_FREEZE == 'true'
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - run: echo "::warning::PROD_DEPLOY_FREEZE=true, prod promotion skipped (COST_NOTES.md). Unfreeze with gh variable set PROD_DEPLOY_FREEZE --body false"

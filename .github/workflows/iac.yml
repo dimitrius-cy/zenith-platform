@@ -1,0 +1,111 @@
+# Static checks for Terraform, GitOps manifests and scripts. No cloud
+# credentials: `terraform init -backend=false` and offline scanners only.
+#
+# Order matters (Part 1 lesson): `terraform validate` runs BEFORE Trivy. A
+# reference error hid the s3:* policy from Trivy in the original module, so a
+# scan of code that does not validate proves nothing.
+name: iac
+
+on:
+  pull_request:
+    paths: &iac-paths
+      - "bootstrap/**"
+      - "modules/**"
+      - "envs/**"
+      - "gitops/**"
+      - "scripts/**"
+      - ".trivyignore.yaml"
+      - ".tflint.hcl"
+      - ".github/workflows/iac.yml"
+  push:
+    branches: [main]
+    paths: *iac-paths
+
+permissions: {}
+
+jobs:
+  terraform:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        root: [bootstrap, envs/staging, envs/prod, modules/assets/examples/basic]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+      - name: terraform fmt
+        run: terraform fmt -check -recursive
+      - name: terraform init (no backend)
+        run: terraform -chdir=${{ matrix.root }} init -backend=false -input=false
+      - name: terraform validate
+        run: terraform -chdir=${{ matrix.root }} validate
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+        with:
+          tflint_version: v0.66.0
+      - name: tflint
+        run: |
+          tflint --init
+          tflint --chdir=${{ matrix.root }}
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.76.2
+          cache: true
+      - name: trivy config (fails on any finding not explicitly accepted)
+        env:
+          ROOT: ${{ matrix.root }}
+        run: |
+          ignore=.trivyignore.yaml
+          [[ -f "$ROOT/.trivyignore.yaml" ]] && ignore="$ROOT/.trivyignore.yaml"
+          tfvars=()
+          [[ -f "$ROOT/terraform.tfvars" ]] && tfvars=(--tf-vars "$ROOT/terraform.tfvars")
+          trivy config --exit-code 1 --ignorefile "$ignore" --misconfig-scanners terraform \
+            --skip-dirs '**/.terraform/modules/*/examples' "${tfvars[@]}" "$ROOT"
+
+  gitops:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install kubeconform
+        run: |
+          curl -fsSLo /tmp/kc.tgz https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz
+          echo "9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883  /tmp/kc.tgz" | sha256sum -c -
+          sudo tar -xzf /tmp/kc.tgz -C /usr/local/bin kubeconform
+      - name: Render and validate (CRD schemas included)
+        run: |
+          mkdir -p rendered
+          for env in staging prod; do
+            kubectl kustomize "gitops/apps/checkout/overlays/$env"  > "rendered/checkout-$env.yaml"
+            kubectl kustomize "gitops/platform/config/overlays/$env" > "rendered/platform-$env.yaml"
+          done
+          kubeconform -strict -summary \
+            -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            rendered/ gitops/clusters/ gitops/bootstrap/root-staging.yaml gitops/bootstrap/root-prod.yaml
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.76.2
+          cache: true
+      - name: trivy config (Kubernetes checks on rendered manifests)
+        run: trivy config --exit-code 1 --misconfig-scanners kubernetes rendered/
+
+  scripts:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: shellcheck
+        run: shellcheck -x -P SCRIPTDIR scripts/*.sh
