@@ -1,0 +1,23 @@
+# Accepted Trivy findings in code we do not own (terraform-aws-modules, downloaded
+# into .terraform/modules). Findings in our own code are suppressed inline
+# (# trivy:ignore:<ID> plus the reason) next to the resource.
+# Every entry is explained in SECURITY.md, "Accepted risks".
+#
+#   trivy config --ignorefile .trivyignore.yaml --tf-vars envs/prod/terraform.tfvars envs/prod
+#
+# envs/staging has its own ignore file (these entries + staging-only ones), so a
+# staging exception can never hide a prod finding.
+misconfigurations:
+  - id: AWS-0104
+    paths:
+      - "**/platform.eks.eks/node_groups.tf"
+    statement: >-
+      Node security group egress 0.0.0.0/0. Nodes reach public registries and
+      AWS APIs through the NAT gateway; denying egress would need an interface
+      endpoint per AWS API and a registry mirror. Inbound stays closed.
+  - id: AWS-0342
+    paths:
+      - "**/platform.eks.karpenter/modules/karpenter/policy.tf"
+    statement: >-
+      Karpenter must pass the node role to the instance profiles it creates. The
+      module scopes iam:PassRole to that one role with iam:PassedToService = ec2.

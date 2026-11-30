@@ -1,0 +1,34 @@
+# Staging scan: shared entries from /.trivyignore.yaml plus staging-only exceptions.
+#
+#   trivy config --ignorefile envs/staging/.trivyignore.yaml --tf-vars envs/staging/terraform.tfvars envs/staging
+misconfigurations:
+  - id: AWS-0104
+    paths:
+      - "**/platform.eks.eks/node_groups.tf"
+    statement: >-
+      Node security group egress 0.0.0.0/0. Nodes reach public registries and
+      AWS APIs through the NAT gateway; denying egress would need an interface
+      endpoint per AWS API and a registry mirror. Inbound stays closed.
+  - id: AWS-0342
+    paths:
+      - "**/platform.eks.karpenter/modules/karpenter/policy.tf"
+    statement: >-
+      Karpenter must pass the node role to the instance profiles it creates. The
+      module scopes iam:PassRole to that one role with iam:PassedToService = ec2.
+  # --- staging only ---------------------------------------------------------------
+  - id: AWS-0038
+    paths:
+      - "**/platform.eks.eks/main.tf"
+    statement: >-
+      Staging ships only the audit control plane log (cost). Prod ships all five.
+  - id: AWS-0040
+    paths:
+      - "**/platform.eks.eks/main.tf"
+    statement: >-
+      Staging keeps an IAM-authenticated public API endpoint for admins,
+      restricted to admin CIDRs. Prod is private-only.
+  - id: AWS-0041
+    paths:
+      - "**/platform.eks.eks/main.tf"
+    statement: >-
+      The allowed CIDR is the admin VPN egress (TEST-NET placeholder until apply).
