@@ -311,7 +311,8 @@ jobs:
         run: |
           git pull --rebase origin main
           scripts/rollback.sh "$DEPLOY_ENV" --commit "${{ steps.promote.outputs.commit }}" --push
-          echo "::error::Health gate failed: $DEPLOY_ENV rolled back to the last known-good digest" >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::Health gate failed: $DEPLOY_ENV rolled back to the last known-good digest"
+          echo "**Rolled back:** $DEPLOY_ENV is back on the last known-good digest (promotion ${{ steps.promote.outputs.commit }} reverted)." >> "$GITHUB_STEP_SUMMARY"
 
   # ---------------------------------------------------------------------------
   deploy-prod:
