@@ -7,24 +7,28 @@ with **Argo Rollouts** canaries. Infrastructure is **Terraform**, for prod and s
 
 ```mermaid
 flowchart LR
-  subgraph Merchants & shoppers
-    C[shopper] -->|pay.merchant.com / checkout.dimitrius.org| CF
+  subgraph users["Merchants & shoppers"]
+    C["shopper"]
   end
-  CF[Cloudflare<br/>DNS · WAF · SaaS certs · cache] -->|HTTPS 443<br/>Cloudflare IPs only| ALB
-  subgraph AWS eu-north-1 · VPC per env
-    ALB[ALB<br/>AWS LB Controller] -->|weighted stable/canary| P[checkout pods<br/>Argo Rollouts]
-    P -->|IRSA| S3[(assets bucket<br/>SSE-KMS)]
-    P -.->|stub| PG[(Postgres)]
-    ESO[External Secrets] -->|IRSA| SM[(Secrets Manager)]
-    K[Karpenter] -->|EC2 Fleet| N[workload nodes<br/>Graviton spot/on-demand]
-    A[Argo CD] -->|pull| G
+  CF["Cloudflare<br/>DNS · WAF · SaaS certs · cache"]
+  subgraph aws["AWS eu-north-1 · VPC per env"]
+    ALB["ALB<br/>AWS LB Controller"] -->|"weighted stable/canary"| P["checkout pods<br/>Argo Rollouts"]
+    P -->|IRSA| S3[("assets bucket<br/>SSE-KMS")]
+    P -.->|stub| PG[("Postgres")]
+    ESO["External Secrets"] -->|IRSA| SM[("Secrets Manager")]
+    K["Karpenter"] -->|"EC2 Fleet"| N["workload nodes<br/>Graviton spot/on-demand"]
+    A["Argo CD"]
   end
-  subgraph GitHub
-    G[(this repo<br/>gitops/)] 
-    CI[Actions: test → build → Trivy → ECR → promote] -->|commit digest| G
+  ECR[("ECR zenith/checkout<br/>shared by both envs")]
+  subgraph gh["GitHub"]
+    G[("this repo<br/>gitops/")]
+    CI["Actions: test → build → Trivy → ECR → promote"] -->|"commit digest"| G
   end
-  CI -->|OIDC, push| ECR[(ECR zenith/checkout)]
-  P -.->|pull by digest| ECR
+  C -->|"pay.merchant.com / checkout.dimitrius.org"| CF
+  CF -->|"HTTPS 443<br/>Cloudflare IPs only"| ALB
+  A -->|pull| G
+  CI -->|"OIDC, push"| ECR
+  P -.->|"pull by digest"| ECR
 ```
 
 ## Deliverables
